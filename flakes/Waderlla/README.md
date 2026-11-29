@@ -1,12 +1,12 @@
-# Starry dendrite
+# Frost fern
 
 ![Snowflake generated from a SQL query result](flake.svg)
 
-**Idea:** I wanted it to look like a real ice crystal, with branches at 60° and irregular feathering.
+**Idea:** I wanted long, calm branches with a crystal every few steps.
 
-**SQL decision:** A recursive CTE generates 28 branches, a small custom random number generator adds irregularity and the AVG() OVER window function smooths the outline.
+**SQL decision:** CASE on length picks which rows get a wider angle and a crystal.
 
-SQL techniques: 9× SELECT · WHERE · 4× ORDER BY · 4× CASE · 3× aggregates · JOIN · 5× CTE · 3× window functions · 3× UNION.
+SQL techniques: SELECT · ORDER BY · 3× CASE.
 
 ## The arm up close
 
@@ -19,56 +19,21 @@ Every branch is one row of the result. The numbers under the arm are `position`,
 - One branch = one result row, repeated on all 6 arms.
 - Position on the arm ← `position`
 - Branch length ← `length`
-- Angle ← `angle`
-- Thickness ← `thickness`
-- Crystal at the tip ← `size`
+- Angle ← `CASE WHEN length > 25 THEN 60 ELSE 40 END`
+- Thickness ← `CASE WHEN position < 50 THEN 3 ELSE 1.5 END`
+- Crystal at the tip ← `CASE WHEN length > 25 THEN 4 ELSE 1 END`
 
-Shape: 6 arms · 30 branches per arm · average angle 60° · 9 crystals.
+Shape: 6 arms · 8 branches per arm · average angle 50° · 8 crystals.
 
 ## Query
 
 ```sql
-WITH RECURSIVE
-  wzrost(n) AS (
-    SELECT 0
-    UNION ALL
-    SELECT n + 1 FROM wzrost WHERE n < 27
-  ),
-  szum AS (
-    SELECT n,
-           12 + n * 3 AS p,
-           ((n * 1103515245 + 12345) % 2147483648) / 2147483648.0 AS r
-    FROM wzrost
-  ),
-  obrys AS (
-    SELECT n, p, r,
-           MIN((p - 10) * 0.75, (97 - p) * 0.8) AS zasieg,
-           CASE WHEN n % 4 = 1 THEN 'konar' ELSE 'pierze' END AS rodzaj
-    FROM szum
-  ),
-  galazki AS (
-    SELECT n, p, r, rodzaj,
-           AVG(zasieg) OVER (ORDER BY n ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS gladki,
-           SUM(rodzaj = 'konar') OVER (ORDER BY n) AS nr_konaru
-    FROM obrys
-  ),
-  krysztalki AS (
-    SELECT ROW_NUMBER() OVER (ORDER BY size DESC, branch_id) AS nr,
-           size
-    FROM crystals
-  )
-SELECT g.p AS position,
-       ROUND(CASE g.rodzaj WHEN 'konar' THEN g.gladki ELSE g.gladki * (0.35 + g.r * 0.3) END, 1) AS length,
-       60 AS angle,
-       CASE g.rodzaj WHEN 'konar' THEN 1.8 ELSE 0.7 END AS thickness,
-       CASE g.rodzaj WHEN 'konar' THEN ROUND(COALESCE(k.size, 3) * 0.6, 1) ELSE 0 END AS size
-FROM galazki g
-LEFT JOIN krysztalki k
-  ON g.rodzaj = 'konar' AND k.nr = g.nr_konaru
-UNION ALL
-SELECT 7, 0, 60, 1.5, 6
-UNION ALL
-SELECT 97, 0, 60, 1.5, 4.5
+SELECT position,
+       length,
+       CASE WHEN length > 25 THEN 60 ELSE 40 END AS angle,
+       CASE WHEN position < 50 THEN 3 ELSE 1.5 END AS thickness,
+       CASE WHEN length > 25 THEN 4 ELSE 1 END AS size
+FROM branches
 ORDER BY position;
 ```
 
@@ -76,36 +41,14 @@ ORDER BY position;
 
 | position | length | angle | thickness | size |
 | --- | --- | --- | --- | --- |
-| 7 | 0 | 60 | 1.5 | 6 |
-| 12 | 0.9 | 60 | 0.7 | 0 |
-| 15 | 3.8 | 60 | 1.8 | 3.6 |
-| 18 | 2.1 | 60 | 0.7 | 0 |
-| 21 | 4.2 | 60 | 0.7 | 0 |
-| 24 | 3.8 | 60 | 0.7 | 0 |
-| 27 | 12.8 | 60 | 1.8 | 3 |
-| 30 | 5.6 | 60 | 0.7 | 0 |
-| 33 | 9.1 | 60 | 0.7 | 0 |
-| 36 | 7.5 | 60 | 0.7 | 0 |
-| 39 | 21.8 | 60 | 1.8 | 3 |
-| 42 | 9.4 | 60 | 0.7 | 0 |
-| 45 | 14.3 | 60 | 0.7 | 0 |
-| 48 | 11.4 | 60 | 0.7 | 0 |
-| 51 | 30.8 | 60 | 1.8 | 2.4 |
-| 54 | 13 | 60 | 0.7 | 0 |
-| 57 | 17.7 | 60 | 0.7 | 0 |
-| 60 | 12.3 | 60 | 0.7 | 0 |
-| 63 | 27.2 | 60 | 1.8 | 1.8 |
-| 66 | 10.5 | 60 | 0.7 | 0 |
-| 69 | 13 | 60 | 0.7 | 0 |
-| 72 | 8.7 | 60 | 0.7 | 0 |
-| 75 | 17.6 | 60 | 1.8 | 1.2 |
-| 78 | 6.7 | 60 | 0.7 | 0 |
-| 81 | 7.6 | 60 | 0.7 | 0 |
-| 84 | 4.7 | 60 | 0.7 | 0 |
-| 87 | 8 | 60 | 1.8 | 1.8 |
-| 90 | 2.6 | 60 | 0.7 | 0 |
-| 93 | 2.7 | 60 | 0.7 | 0 |
-| 97 | 0 | 60 | 1.5 | 4.5 |
+| 14 | 21 | 40 | 3 | 1 |
+| 24 | 27 | 60 | 3 | 4 |
+| 36 | 27 | 60 | 3 | 4 |
+| 43 | 42 | 60 | 3 | 4 |
+| 55 | 27 | 60 | 1.5 | 4 |
+| 65 | 25 | 40 | 1.5 | 1 |
+| 74 | 19 | 40 | 1.5 | 1 |
+| 86 | 9 | 40 | 1.5 | 1 |
 
 ## Input data
 
